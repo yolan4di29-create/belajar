@@ -19,6 +19,7 @@ class SessionController extends Controller
             'user' => $user === null ? null : [
                 'name' => $user->name,
                 'email' => $user->email,
+                'phone' => $user->phone,
                 'is_admin' => $user->is_admin,
             ],
         ]);
@@ -45,12 +46,14 @@ class SessionController extends Controller
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'email', 'max:255', 'unique:users,email'],
+            'phone' => ['required', 'string', 'max:30', 'regex:/^[0-9+().\s-]{8,30}$/'],
             'password' => ['required', 'string', 'min:8', 'confirmed'],
         ]);
 
         $user = User::query()->create([
             'name' => $validated['name'],
             'email' => $validated['email'],
+            'phone' => $validated['phone'],
             'password' => $validated['password'],
         ]);
 

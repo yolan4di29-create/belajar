@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { formatPrice, requestJson } from './api';
+import { formatPrice, requestFormData, requestJson } from './api';
+import { paymentAccounts, paymentMethodLabels } from './payment';
 
 const orderStatusLabels = {
     pending: 'Menunggu konfirmasi',
@@ -11,18 +12,70 @@ const orderStatusLabels = {
     cancelled: 'Dibatalkan',
 };
 
-const paymentMethodLabels = {
-    bank_transfer: 'Transfer bank',
-    cash_on_delivery: 'Tunai saat barang diterima (COD)',
-};
+function getDeliveryMapUrl(address) {
+    return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(address)}`;
+}
 
 function OrdersApp() {
     const [orders, setOrders] = useState([]);
     const [receipt, setReceipt] = useState(null);
     const [status, setStatus] = useState('loading');
     const [message, setMessage] = useState('');
+    const [deliveryBusyOrderId, setDeliveryBusyOrderId] = useState(null);
+    const [deliveryMessage, setDeliveryMessage] = useState('');
+    const [proofFiles, setProofFiles] = useState({});
+    const [proofMessages, setProofMessages] = useState({});
+    const [proofBusyOrderId, setProofBusyOrderId] = useState(null);
     const selectedOrderId = window.location.pathname.split('/')[2];
 
+    async function confirmDelivery(order) {
+        if (!window.confirm('Konfirmasi bahwa pesanan ini sudah sampai dan diterima?')) {
+            return;
+        }
+
+        setDeliveryBusyOrderId(order.id);
+        setDeliveryMessage('');
+
+        try {
+            const payload = await requestJson(`/api/v1/orders/${order.id}/received`, { method: 'PATCH' });
+            setOrders((currentOrders) => currentOrders.map((currentOrder) => (
+                currentOrder.id === order.id ? payload.data : currentOrder
+            )));
+            setDeliveryMessage(`Pesanan ${order.order_number} dikonfirmasi telah diterima dan statusnya diperbarui untuk admin.`);
+        } catch (error) {
+            setDeliveryMessage(error.message);
+        } finally {
+            setDeliveryBusyOrderId(null);
+        }
+    }
+    async function submitPaymentProof(event, order) {
+        event.preventDefault();
+        const file = proofFiles[order.id];
+
+        if (!file) {
+            setProofMessages((current) => ({ ...current, [order.id]: 'Pilih foto atau file bukti pembayaran terlebih dahulu.' }));
+            return;
+        }
+
+        const formData = new FormData();
+        formData.append('payment_proof', file);
+        setProofBusyOrderId(order.id);
+        setProofMessages((current) => ({ ...current, [order.id]: '' }));
+
+        try {
+            const payload = await requestFormData(`/api/v1/orders/${order.id}/payment-proof`, {
+                method: 'POST',
+                body: formData,
+            });
+            setOrders((current) => current.map((item) => item.id === order.id ? payload.data : item));
+            setProofFiles((current) => ({ ...current, [order.id]: null }));
+            setProofMessages((current) => ({ ...current, [order.id]: 'Bukti terkirim. Admin akan memeriksanya sebelum mengonfirmasi pembayaran.' }));
+        } catch (error) {
+            setProofMessages((current) => ({ ...current, [order.id]: error.message }));
+        } finally {
+            setProofBusyOrderId(null);
+        }
+    }
     useEffect(() => {
         const endpoint = selectedOrderId
             ? `/api/v1/orders/${selectedOrderId}/receipt`
@@ -85,7 +138,8 @@ function OrdersApp() {
         <main className="min-h-screen bg-[#f7f8f2] px-5 py-8 text-[#1b3024] sm:py-12">
             <div className="mx-auto max-w-4xl">
                 <header className="mb-7 flex items-center justify-between gap-4"><div><a href="/" className="text-sm font-semibold text-[#53704d]">← Toko Amad</a><h1 className="mt-2 text-3xl font-semibold">Pesanan saya</h1></div><a href="/" className="rounded-full bg-[#173d2a] px-4 py-2.5 text-sm font-semibold text-white">Belanja lagi</a></header>
-                {orders.length === 0 ? <p className="rounded-2xl border border-[#e5e9da] bg-white p-8 text-center text-sm text-[#788478]">Belum ada pesanan.</p> : <div className="space-y-4">{orders.map((order) => <article key={order.id} className="rounded-2xl border border-[#e5e9da] bg-white p-5 sm:p-6"><div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="font-semibold">{order.order_number}</h2><p className="mt-1 text-xs text-[#899187]">{new Date(order.created_at).toLocaleString('id-ID')}</p></div><span className="rounded-full bg-[#f0f3e9] px-3 py-1.5 text-xs font-semibold">{orderStatusLabels[order.status] ?? order.status}</span></div><div className="mt-4 flex flex-wrap justify-between gap-3 border-t border-[#eef0e8] pt-4 text-sm"><span className="text-[#788478]">Pembayaran: {order.payment_status === 'paid' ? 'Lunas' : 'Menunggu konfirmasi'} · {paymentMethodLabels[order.payment_method] ?? order.payment_method ?? '—'}</span><strong>{order.total === null ? `Subtotal ${formatPrice(order.subtotal)}` : formatPrice(order.total)}</strong></div>{order.payment_status === 'paid' ? <a href={`/pesanan/${order.id}`} className="mt-4 inline-flex rounded-full bg-[#173d2a] px-4 py-2.5 text-sm font-semibold text-white">Lihat struk</a> : <p className="mt-3 text-xs text-[#899187]">Struk tersedia setelah pembayaran dikonfirmasi oleh Toko Amad.</p>}</article>)}</div>}
+                {deliveryMessage && <p role="status" className="mb-4 rounded-xl border border-[#e5e9da] bg-white px-4 py-3 text-sm text-[#315b3c]">{deliveryMessage}</p>}
+                {orders.length === 0 ? <p className="rounded-2xl border border-[#e5e9da] bg-white p-8 text-center text-sm text-[#788478]">Belum ada pesanan.</p> : <div className="space-y-4">{orders.map((order) => <article key={order.id} className="rounded-2xl border border-[#e5e9da] bg-white p-5 sm:p-6"><div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="font-semibold">{order.order_number}</h2><p className="mt-1 text-xs text-[#899187]">{new Date(order.created_at).toLocaleString('id-ID')}</p></div><span className="rounded-full bg-[#f0f3e9] px-3 py-1.5 text-xs font-semibold">{orderStatusLabels[order.status] ?? order.status}</span></div><div className="mt-4 rounded-xl bg-[#f7f8f2] p-3"><p className="mb-2 text-xs font-semibold text-[#53704d]">Pelacakan pesanan</p><div className="flex flex-wrap gap-2">{['pending','confirmed','processing','shipped','completed'].map((step, index) => { const steps = ['pending','confirmed','processing','shipped','completed']; const activeIndex = steps.indexOf(order.status); const done = activeIndex >= index; return <span key={step} className={`rounded-full px-2.5 py-1 text-[10px] font-semibold ${done ? 'bg-[#dce9c4] text-[#315b3c]' : 'bg-white text-[#899187]'}`}>{done ? '✓ ' : ''}{orderStatusLabels[step]}</span>; })}</div>{order.status === 'cancelled' && <p className="mt-2 text-xs font-semibold text-[#9a4e35]">Pesanan dibatalkan</p>}<p className="mt-3 text-xs text-[#899187]">Alamat pengiriman</p><p className="mt-1 text-sm leading-5">{order.shipping_address}</p><a href={getDeliveryMapUrl(order.shipping_address)} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex text-xs font-semibold text-[#315b3c]">Buka rute di Google Maps ↗</a></div><div className="mt-4 flex flex-wrap justify-between gap-3 border-t border-[#eef0e8] pt-4 text-sm"><span className="text-[#788478]">Pembayaran: {order.payment_status === 'paid' ? 'Lunas' : order.payment_status === 'proof_submitted' ? 'Bukti terkirim · menunggu pemeriksaan' : order.payment_status === 'proof_rejected' ? 'Bukti perlu diperbaiki' : 'Menunggu pembayaran'} · {paymentMethodLabels[order.payment_method] ?? order.payment_method ?? '—'}</span><strong>{order.total === null ? `Subtotal ${formatPrice(order.subtotal)}` : formatPrice(order.total)}</strong></div><div className="mt-3 flex flex-wrap items-center gap-3">{order.payment_status === 'paid' && <a href={`/pesanan/${order.id}`} className="inline-flex rounded-full bg-[#173d2a] px-4 py-2.5 text-sm font-semibold text-white">Lihat struk</a>}{order.status === 'shipped' && <button type="button" onClick={() => void confirmDelivery(order)} disabled={deliveryBusyOrderId === order.id} className="rounded-full bg-[#dce9c4] px-4 py-2.5 text-sm font-semibold text-[#173d2a] disabled:opacity-60">{deliveryBusyOrderId === order.id ? 'Memperbarui…' : 'Pesanan sudah sampai tujuan'}</button>}</div>{order.status === 'completed' && <p className="mt-3 text-xs text-[#53704d]">Pesanan ini sudah ditandai selesai. Terima kasih!</p>}{order.payment_status !== 'paid' && order.payment_method !== 'cash_on_delivery' && paymentAccounts[order.payment_method] && order.total !== null && <section className="mt-4 rounded-xl bg-[#f7f8f2] p-4"><p className="text-sm font-semibold">Transfer {paymentAccounts[order.payment_method].name}</p><p className="mt-1 font-bold text-[#173d2a]">{paymentAccounts[order.payment_method].number}</p><p className="mt-1 text-sm">Total pembayaran: <strong>{formatPrice(order.total)}</strong></p><p className="mt-1 text-xs text-[#788478]">Atas nama: <strong>{paymentAccounts[order.payment_method].accountHolder}</strong></p>{order.payment_status === 'proof_rejected' && <div className="mt-3 rounded-lg border border-[#f0d7a7] bg-[#fff9eb] p-3 text-xs text-[#765c32]"><strong>Bukti perlu diunggah ulang.</strong><p className="mt-1">{order.payment_proof_rejection_note || 'Silakan periksa bukti dan kirim kembali.'}</p></div>}{order.has_payment_proof && order.payment_status !== 'proof_rejected' && <p className="mt-2 text-xs font-medium text-[#53704d]">Bukti sudah dikirim untuk diperiksa admin.</p>}<form onSubmit={(event) => void submitPaymentProof(event, order)} className="mt-3 flex flex-col items-start gap-2 sm:flex-row sm:items-end"><label className="min-w-0 flex-1 text-xs font-medium">{order.has_payment_proof ? 'Ganti/unggah ulang bukti' : 'Unggah bukti pembayaran'}<input type="file" accept="image/jpeg,image/png,image/webp" required onChange={(event) => setProofFiles((current) => ({ ...current, [order.id]: event.target.files?.[0] ?? null }))} className="mt-1 block w-full text-xs file:mr-3 file:rounded-lg file:border-0 file:bg-white file:px-3 file:py-2 file:font-semibold" /></label><button disabled={proofBusyOrderId === order.id || !proofFiles[order.id]} className="rounded-full bg-[#173d2a] px-4 py-2.5 text-xs font-semibold text-white disabled:opacity-50">{proofBusyOrderId === order.id ? 'Mengunggah…' : 'Kirim bukti'}</button></form>{proofMessages[order.id] && <p role="status" className="mt-2 text-xs text-[#53704d]">{proofMessages[order.id]}</p>}<p className="mt-2 text-xs text-[#899187]">Format JPG, PNG, atau WebP · Maksimal 5 MB. Struk tersedia setelah admin mengonfirmasi pembayaran.</p></section>}{order.payment_status !== 'paid' && <p className="mt-3 text-xs text-[#899187]">{order.payment_method === 'cash_on_delivery' ? 'Pembayaran COD dikonfirmasi admin setelah diterima.' : 'Struk tersedia setelah pembayaran dikonfirmasi oleh Toko Amad.'}</p>}</article>)}</div>}
             </div>
         </main>
     );

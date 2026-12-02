@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Models\Order;
 use App\Models\Product;
+use App\Support\StoreNotifier;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -15,11 +16,17 @@ class CheckoutController extends Controller
 {
     public function __invoke(Request $request): JsonResponse
     {
+        $user = $request->user();
         $validated = $request->validate([
             'shipping_address' => ['required', 'string', 'min:10', 'max:1000'],
-            'payment_method' => ['required', 'string', 'in:bank_transfer,cash_on_delivery'],
+            'payment_method' => ['required', 'string', 'in:bank_transfer,bri_transfer,seabank_transfer,dana,gopay,cash_on_delivery'],
+            'phone' => [blank($user->phone) ? 'required' : 'nullable', 'string', 'max:30', 'regex:/^[0-9+().\s-]{8,30}$/'],
             'notes' => ['nullable', 'string', 'max:1000'],
         ]);
+
+        if (blank($user->phone) && isset($validated['phone'])) {
+            $user->update(['phone' => $validated['phone']]);
+        }
 
         $cartQuantities = $request->session()->get('cart', []);
 
@@ -29,7 +36,6 @@ class CheckoutController extends Controller
             ]);
         }
 
-        $user = $request->user();
         $order = DB::transaction(function () use ($cartQuantities, $validated, $user): Order {
             $products = Product::query()
                 ->where('is_active', true)
@@ -76,7 +82,7 @@ class CheckoutController extends Controller
                 'user_id' => $user->id,
                 'customer_name' => $user->name,
                 'customer_email' => $user->email,
-                'customer_phone' => null,
+                'customer_phone' => $user->phone,
                 'shipping_address' => $validated['shipping_address'],
                 'status' => 'pending',
                 'payment_method' => $validated['payment_method'],
@@ -107,10 +113,11 @@ class CheckoutController extends Controller
             return $order;
         }, attempts: 3);
 
+        StoreNotifier::admins('Pesanan baru', 'Pesanan baru dari '.$order->customer_name.' menunggu diproses.', '/admin', $order->order_number);
         $request->session()->forget('cart');
 
         return response()->json([
-            'message' => 'Pesanan berhasil dibuat. Toko Amad akan menghubungi Anda untuk konfirmasi biaya pengiriman dan pembayaran.',
+            'message' => 'Pesanan berhasil dibuat. Toko Amad akan menetapkan biaya pengiriman. Setelah total muncul, unggah bukti pembayaran di halaman Pesanan Saya.',
             'order' => [
                 'id' => $order->id,
                 'order_number' => $order->order_number,

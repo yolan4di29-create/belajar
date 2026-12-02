@@ -25,6 +25,8 @@ class OrderResource extends JsonResource
             'payment_method' => $this->payment_method,
             'payment_status' => $this->payment_status,
             'paid_at' => $this->paid_at,
+            'has_payment_proof' => filled($this->payment_proof_path),
+            'payment_proof_rejection_note' => $this->payment_proof_rejection_note,
             'subtotal' => $this->subtotal,
             'shipping_fee' => $this->shipping_fee,
             'total' => $this->total,
