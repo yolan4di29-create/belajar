@@ -9,6 +9,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
@@ -24,6 +25,9 @@ class ProductController extends Controller
     public function store(Request $request): Response
     {
         $validated = $this->validatedProduct($request);
+        if ($request->hasFile('image')) {
+            $validated['image_url'] = $this->storeProductImage($request);
+        }
         $validated['slug'] = $this->makeSlug($validated['name']);
 
         $product = Product::query()->create($validated);
@@ -36,6 +40,9 @@ class ProductController extends Controller
     public function update(Request $request, Product $product): Response
     {
         $validated = $this->validatedProduct($request, $product);
+        if ($request->hasFile('image')) {
+            $validated['image_url'] = $this->storeProductImage($request);
+        }
 
         if ($product->name !== $validated['name']) {
             $validated['slug'] = $this->makeSlug($validated['name']);
@@ -63,6 +70,10 @@ class ProductController extends Controller
             $skuRule->ignore($product);
         }
 
+        if (! $request->filled('image_url')) {
+            $request->merge(['image_url' => null]);
+        }
+
         return $request->validate([
             'category_id' => ['required', 'integer', 'exists:categories,id'],
             'name' => ['required', 'string', 'max:180'],
@@ -74,7 +85,17 @@ class ProductController extends Controller
             'price' => ['required', 'numeric', 'min:0'],
             'stock' => ['required', 'integer', 'min:0'],
             'unit' => ['required', 'string', 'max:40'],
-            'image_url' => ['nullable', 'url', 'max:255'],
+            'image_url' => [
+                'nullable',
+                'string',
+                'max:255',
+                function (string $attribute, mixed $value, \Closure $fail): void {
+                    if (! str_starts_with($value, '/images/products/') && filter_var($value, FILTER_VALIDATE_URL) === false) {
+                        $fail('URL gambar harus berupa tautan yang valid.');
+                    }
+                },
+            ],
+            'image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
             'is_active' => ['required', 'boolean'],
         ]);
     }
@@ -82,5 +103,17 @@ class ProductController extends Controller
     private function makeSlug(string $name): string
     {
         return Str::slug($name).'-'.Str::lower(Str::random(6));
+    }
+
+    private function storeProductImage(Request $request): string
+    {
+        $directory = public_path('images/products');
+        File::ensureDirectoryExists($directory);
+
+        $image = $request->file('image');
+        $filename = Str::uuid().'.'.$image->extension();
+        $image->move($directory, $filename);
+
+        return '/images/products/'.$filename;
     }
 }

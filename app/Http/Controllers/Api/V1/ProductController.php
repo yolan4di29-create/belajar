@@ -22,4 +22,14 @@ class ProductController extends Controller
 
         return ProductResource::collection($products);
     }
+
+    /**
+     * Display one active product.
+     */
+    public function show(Product $product): ProductResource
+    {
+        abort_unless($product->is_active, 404);
+
+        return ProductResource::make($product->load('category'));
+    }
 }

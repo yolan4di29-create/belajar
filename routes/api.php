@@ -2,18 +2,20 @@
 
 use App\Http\Controllers\Api\V1\Admin\OrderController as AdminOrderController;
 use App\Http\Controllers\Api\V1\Admin\ProductController as AdminProductController;
+use App\Http\Controllers\Api\V1\Admin\DashboardController as AdminDashboardController;
 use App\Http\Controllers\Api\V1\Admin\SessionController as AdminSessionController;
 use App\Http\Controllers\Api\V1\CartController;
 use App\Http\Controllers\Api\V1\CategoryController;
 use App\Http\Controllers\Api\V1\CheckoutController;
 use App\Http\Controllers\Api\V1\Customer\OrderController as CustomerOrderController;
 use App\Http\Controllers\Api\V1\Customer\ProfileController;
-use App\Http\Controllers\Api\V1\ProductController;
 use App\Http\Controllers\Api\V1\NotificationController;
+use App\Http\Controllers\Api\V1\ProductController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->name('api.v1.')->group(function (): void {
     Route::get('categories', CategoryController::class)->name('categories.index');
+    Route::get('products/{product:slug}', [ProductController::class, 'show'])->name('products.show');
     Route::get('products', ProductController::class)->name('products.index');
 
     Route::middleware('web')->group(function (): void {
@@ -30,6 +32,7 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
             Route::post('notifications/read-all', [NotificationController::class, 'markAllRead'])->name('notifications.read-all');
             Route::post('notifications/{notification}/read', [NotificationController::class, 'markRead'])->name('notifications.read');
             Route::get('orders', [CustomerOrderController::class, 'index'])->name('orders.index');
+            Route::patch('orders/{order}/cancel', [CustomerOrderController::class, 'cancel'])->name('orders.cancel');
             Route::post('orders/{order}/payment-proof', [CustomerOrderController::class, 'submitPaymentProof'])->name('orders.payment-proof.store');
             Route::patch('orders/{order}/received', [CustomerOrderController::class, 'confirmDelivery'])->name('orders.received');
             Route::get('orders/{order}/receipt', [CustomerOrderController::class, 'receipt'])->name('orders.receipt');
@@ -55,6 +58,7 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
             ->middleware(['auth', 'can:manage-store'])
             ->group(function (): void {
                 Route::post('logout', [AdminSessionController::class, 'destroy'])->name('logout');
+                Route::get('dashboard', AdminDashboardController::class)->name('dashboard');
                 Route::apiResource('products', AdminProductController::class)->except(['show']);
                 Route::get('orders', [AdminOrderController::class, 'index'])->name('orders.index');
                 Route::get('sales-report', [AdminOrderController::class, 'salesReport'])->name('sales-report');
